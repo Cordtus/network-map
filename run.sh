@@ -2,9 +2,9 @@
 # One-shot pipeline: crawl the network -> geolocate -> serve a local map.
 #
 # Usage:
-#   ./run.sh --network nomic
+#   ./run.sh --network osmosis
 #   ./run.sh --network secretnetwork --seed https://rpc.secretnetwork.pathrocknetwork.org --time 120
-#   ./run.sh --network nomic --deep --workers 80
+#   ./run.sh --network osmosis --deep --workers 80
 #
 # --network <slug> selects the network (data lives in data/<slug>/); it defaults
 # to the first --chain name given, else "secretnetwork". Extra flags are passed
@@ -57,8 +57,29 @@ import json,sys
 d=json.load(open('$DATA_DIR/endpoints.json'))
 print(next(iter(d.values()))['chain_id'])" 2>/dev/null || true)
     if [ -n "$SEEDS" ] && [ -n "$NETWORK_ID" ]; then
-        "$PEX_BIN" --seeds "$SEEDS" --network "$NETWORK_ID" --time 240 \
+        # PEX rewrites peer_ips.json with only the peers it verified. Snapshot
+        # the crawler's /net_info peers so a PEX run that cannot handshake
+        # (newer CometBFT P2P versions, e.g. Celestia) does not wipe them, then
+        # merge this run's crawler peers with the PEX-verified set.
+        PEER_SNAPSHOT="$DATA_DIR/.peer_ips.crawler.json"
+        cp "$DATA_DIR/peer_ips.json" "$PEER_SNAPSHOT" 2>/dev/null || true
+        "$PEX_BIN" --seeds "$SEEDS" --network "$NETWORK_ID" --time "${PEX_TIME:-1800}" \
             --out "$DATA_DIR/peer_ips.json" --json "$DATA_DIR/pex_peers.json"
+        python3 - "$PEER_SNAPSHOT" "$DATA_DIR/peer_ips.json" <<'PY'
+import json, sys
+
+def load(path):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return {}
+
+crawler, pex = load(sys.argv[1]), load(sys.argv[2])
+if crawler:
+    with open(sys.argv[2], "w") as fh:
+        json.dump({**crawler, **pex}, fh, indent=2)  # PEX timestamp wins on overlap
+PY
+        rm -f "$PEER_SNAPSHOT"
     else
         echo "    no pex seeds/chain-id available; skipping PEX expansion"
     fi
@@ -74,6 +95,12 @@ python3 analyze.py --data-dir "$DATA_DIR" --network "$NETWORK"
 
 echo "==> Building cross-network distribution/decentralization ranking"
 python3 ranking.py --data-dir "$DIR/data"
+
+# Scheduled/headless runs set NO_SERVE=1 to skip the local server + browser.
+if [[ -n "${NO_SERVE:-}" ]]; then
+    echo "==> NO_SERVE set; skipping local server"
+    exit 0
+fi
 
 echo "==> Serving at http://127.0.0.1:$PORT/index.html?network=$NETWORK (map) and /insights.html?network=$NETWORK (insights)"
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$DIR" >/dev/null 2>&1 &

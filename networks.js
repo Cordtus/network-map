@@ -3,7 +3,8 @@
 // Per-network data lives in data/<slug>/ (geolocations.js, insights.json, nodes.csv).
 window.SUPPORTED_NETWORKS = [
     { slug: "secretnetwork", name: "Secret Network", chainName: "secretnetwork" },
-    { slug: "nomic", name: "Nomic", chainName: "nomic" },
+    { slug: "osmosis", name: "Osmosis", chainName: "osmosis" },
+    { slug: "celestia", name: "Celestia", chainName: "celestia" },
     { slug: "genesisl1", name: "GenesisL1", chainName: "genesisl1" },
 ];
 

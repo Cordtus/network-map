@@ -13,7 +13,8 @@ Defined in `networks.js`. Each network keeps its own data in `data/<slug>/`.
 | Network | Slug | Chain-id |
 |---|---|---|
 | Secret Network | `secretnetwork` | `secret-4` |
-| Nomic | `nomic` | `nomic-stakenet-3` |
+| Osmosis | `osmosis` | `osmosis-1` |
+| Celestia | `celestia` | `celestia` |
 | GenesisL1 | `genesisl1` | `genesis_29-2` |
 
 ## What it does
@@ -34,7 +35,7 @@ Defined in `networks.js`. Each network keeps its own data in `data/<slug>/`.
 
 ```bash
 ./run.sh --network secretnetwork
-./run.sh --network nomic
+./run.sh --network osmosis
 ```
 
 `--network <slug>` selects the network (default: the first `--chain` given,
@@ -43,7 +44,7 @@ chain-id is auto-detected from the live network; if you pass `--chain`, the
 chain-registry name is used (it usually matches the slug):
 
 ```bash
-./run.sh --network nomic --chain nomic --deep --workers 80 --time 600
+./run.sh --network osmosis --chain osmosis --deep --workers 80 --time 600
 ```
 
 Seed from a single endpoint instead (chain-id auto-detected):
@@ -83,7 +84,7 @@ Optionally enrich each IP with ip-api datacenter flags (`hosting` / `mobile` /
 `proxy`) — opt-in, rate-limited to ~45/min so a full network takes a while:
 
 ```bash
-python3 geolocate.py --data-dir data/nomic --ipapi-enrich
+python3 geolocate.py --data-dir data/osmosis --ipapi-enrich
 ```
 
 ## Web data layout
@@ -154,4 +155,41 @@ Per network under `data/<slug>/`:
 - `networks.js` — supported network registry (drives the header dropdown)
 - `index.html` — Leaflet map
 - `insights.html` — ISP / country / region / timezone dashboards
-- `run.sh` — end-to-end pipeline + local server
+- `run.sh` — end-to-end pipeline + local server (`NO_SERVE=1` skips the server)
+- `refresh.sh` — headless pipeline for every network, then publish (see Deployment)
+
+## Deployment
+
+The live site (https://netmap.basementnodes.ca) is served from a dedicated LXD
+container `netmap` on host `nodev2`:
+
+- `/opt/network-map` — this repo plus the persistent caches in `data/<slug>/`
+- `/srv/network-map` — published web assets, served by busybox `httpd` on `:8080`
+- `refresh.sh` runs the whole pipeline for every network and republishes the
+  assets; `cron` runs it twice a day (`/etc/crontabs/root`). It takes a lock so
+  a long run is never overlapped by the next cycle.
+- Time caps (`--time`) are safety nets, not targets: `crawler.py` and
+  `pex_crawler` exit as soon as their work queue is exhausted. The caps are set
+  high (`refresh.sh` defaults to 4h per network, PEX to 30 min) so `over_time`
+  never fires mid-crawl and cuts discovery short — a full sweep of a large chain
+  can spend ~40 min in a single iteration.
+- `caddy` reverse-proxies `netmap.basementnodes.ca` to `netmap:8080`.
+
+Geolocation cost is bounded by the on-disk caches. `refresh.sh` never passes
+`--force` or `--ipapi-enrich`, so repeat runs only query newly-seen IPs. Never
+delete `data/<slug>/geo_cache.json` or `whois_cache.json`: with caches present a
+refresh is a handful of lookups; with them gone it is one lookup per known host.
+
+`pex_crawler` is shipped as a static binary (`CGO_ENABLED=0 go build`); rebuild
+and push it when `pex/main.go` changes.
+
+### P2P version coverage
+
+`pex_crawler` is built against CometBFT v0.38. Chains on the newer v1.x P2P
+protocol (e.g. Celestia, which runs `celestiaorg/celestia-core`) complete the
+transport handshake but drop the connection before answering a PEX request, so
+PEX finds nothing for them. `run.sh` therefore merges the crawler's `/net_info`
+peers with the PEX-verified set instead of letting PEX overwrite `peer_ips.json`
+— otherwise a PEX run that cannot handshake wipes every peer the crawler learned.
+Such chains are mapped from `/net_info` peers only; fully expanding them needs a
+v1-compatible PEX build.
