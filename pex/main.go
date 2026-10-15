@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -14,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -334,10 +332,10 @@ func run(o options) int {
 		rounds++
 	}
 
-	// Classify each candidate: a peer is reported unless it is definitively
-	// dead (TCP connection refused at its advertised address). Slow, firewalled,
-	// or otherwise ambiguous peers are kept - absence of a PEX response during
-	// the crawl is not proof of death.
+	// Classify each candidate by a fresh TCP probe: only peers that accept a
+	// connection *right now* are reported. A gossiped address can be stale
+	// (still in another node's book, nothing listening today); silence is not
+	// proof of life, so unreachable candidates are dropped.
 	dead, alive := classifyCandidates(st)
 
 	now := time.Now().Unix()
@@ -365,8 +363,10 @@ func run(o options) int {
 	return 0
 }
 
-// classifyCandidates TCP-probes every discovered candidate in parallel and
-// splits them into definitively-dead (connection refused) and reportable peers.
+// classifyCandidates TCP-probes every discovered candidate and reports only
+// those reachable right now; everything else is dropped. This runs to
+// completion after the crawl window, so a candidate is only ever reported on a
+// positive connection - never because probing was skipped.
 func classifyCandidates(st *state) (dead []PeerInfo, alive []PeerInfo) {
 	st.mu.Lock()
 	cands := make([]PeerInfo, 0, len(st.candidates))
@@ -384,7 +384,7 @@ func classifyCandidates(st *state) (dead []PeerInfo, alive []PeerInfo) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if isDead(p) {
+			if !isReachable(p) {
 				st.mu.Lock()
 				st.dead[p.IP] = true
 				st.mu.Unlock()
@@ -407,16 +407,16 @@ func classifyCandidates(st *state) (dead []PeerInfo, alive []PeerInfo) {
 	return dead, alive
 }
 
-// isDead reports whether a peer is definitively dead: its TCP connection was
-// refused (port closed / host down). Timeouts are ambiguous and not counted.
-func isDead(p PeerInfo) bool {
+// isReachable reports whether a peer accepts a TCP connection right now.
+// These are unprobed gossiped addresses, so anything that does not answer
+// (refused, timed out, unroutable) is treated as stale and dropped.
+func isReachable(p PeerInfo) bool {
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(p.IP, strconv.Itoa(int(p.Port))), 4*time.Second)
 	if err != nil {
-		var opErr *net.OpError
-		return errors.As(err, &opErr) && opErr.Op == "dial" && (errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH))
+		return false
 	}
 	_ = conn.Close()
-	return false
+	return true
 }
 
 func verify(o options, sw *p2p.Switch, rc *pexClient, deadline time.Time) int {

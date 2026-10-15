@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Geolocate discovered network hosts/IPs and emit map data.
+"""Geolocate every discovered node host/IP and emit map data.
 
 Reads the crawler's output (data/good_ips.json, data/peer_ips.json,
 data/rejected_ips.json, data/nodes.json) and resolves each host to lat/lon.
+Hosts from all sources are unioned and records that resolve to the same IP are
+collapsed, so a node is never listed twice; the result is then split back into
+good/peers purely so the existing UI can position its markers (a node is
+"good" if it exposes an RPC endpoint - this is not a liveness distinction,
+every host here has already been verified reachable by the crawler/PEX).
 
 Providers (with fallback):
   1. ipinfo.io   - primary, token optional (env IPINFO_TOKEN, else bundled key)
   2. ip-api.com  - no-key fallback, HTTP only, ~45 req/min (rate-limited)
 
-Results are cached in data/geo_cache.json so re-runs cost nothing. Emits
-geolocations.js (map data) and data/nodes_geo.json (enriched node records).
+Results are cached in data/geo_cache.json so re-runs cost nothing; a cache
+entry is re-looked-up once it exceeds GEO_CACHE_MAX_AGE, or when a hostname
+resolves to a different IP than it did before (stale location). Emits
+geolocations.js (map data) and data/all_nodes.json (enriched node records).
 """
 
 from __future__ import annotations
@@ -88,6 +95,30 @@ def resolve_ip(host: str) -> str:
     return host
 
 
+def write_json_atomic(path: Path, data) -> None:
+    """Write JSON via a temp file + rename so a crash never truncates the file."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(path)
+
+
+def dedupe_by_ip(geos: list[dict]) -> list[dict]:
+    """Collapse records that resolve to the same IP (a node advertised under
+    several hostnames, or under both a hostname and its IP). The first record
+    wins; any field it is missing is filled from the dropped duplicates."""
+    by_ip: dict[str, dict] = {}
+    for g in geos:
+        key = g.get("ip") or g.get("host")
+        kept = by_ip.get(key)
+        if kept is None:
+            by_ip[key] = g
+            continue
+        for k, v in g.items():
+            if v not in (None, "", []) and kept.get(k) in (None, "", []):
+                kept[k] = v
+    return list(by_ip.values())
+
+
 class WhoisLookup:
     """Minimal dependency-free WHOIS via RDAP (IANA bootstrap + RIR servers)."""
 
@@ -96,15 +127,22 @@ class WhoisLookup:
         self._bootstrap_ts = 0.0
         self.lock = threading.Lock()
         self.rdap_last: dict[str, float] = {}
-        self.session = requests.Session()
-        self.session.headers["User-Agent"] = USER_AGENT
-        self.session.headers["Accept"] = "application/rdap+json"
+        self._local = threading.local()
+
+    def _session(self) -> requests.Session:
+        s = getattr(self._local, "s", None)
+        if s is None:
+            s = requests.Session()
+            s.headers["User-Agent"] = USER_AGENT
+            s.headers["Accept"] = "application/rdap+json"
+            self._local.s = s
+        return s
 
     def _rirs(self) -> dict[tuple, str]:
         if self._bootstrap and time.time() - self._bootstrap_ts < 7 * 24 * 3600:
             return self._bootstrap
         try:
-            data = self.session.get(RDAP_BOOTSTRAP_URL, timeout=10).json()
+            data = self._session().get(RDAP_BOOTSTRAP_URL, timeout=10).json()
             services = {
                 tuple(cidrs): urls[0].rstrip("/")
                 for cidrs, urls in data.get("services", [])
@@ -146,7 +184,7 @@ class WhoisLookup:
             return None
         self._throttle(base)
         try:
-            resp = self.session.get(f"{base}/ip/{ip}", timeout=RDAP_TIMEOUT)
+            resp = self._session().get(f"{base}/ip/{ip}", timeout=RDAP_TIMEOUT)
         except requests.RequestException:
             return None
         if resp.status_code != 200:
@@ -218,12 +256,18 @@ class GeoLocator:
         self.cache: dict[str, dict] = {}
         self.whois_cache: dict[str, dict] = {}
         self.flags_cache: dict[str, dict] = {}
-        self.dns_cache: dict[str, str] = {}
         self.ipapi_lock = threading.Lock()
         self.ipapi_last = 0.0
-        self.session = requests.Session()
-        self.session.headers["User-Agent"] = USER_AGENT
+        self._local = threading.local()
         self.whois = WhoisLookup()
+
+    def _session(self) -> requests.Session:
+        s = getattr(self._local, "s", None)
+        if s is None:
+            s = requests.Session()
+            s.headers["User-Agent"] = USER_AGENT
+            self._local.s = s
+        return s
 
     # ----- cache ----------------------------------------------------------
     def load_cache(self) -> None:
@@ -247,9 +291,10 @@ class GeoLocator:
                 self.flags_cache = {}
 
     def save_cache(self) -> None:
-        (Path(self.cfg.data_dir) / GEO_CACHE_FILE).write_text(json.dumps(self.cache, indent=2))
-        (Path(self.cfg.data_dir) / WHOIS_CACHE_FILE).write_text(json.dumps(self.whois_cache, indent=2))
-        (Path(self.cfg.data_dir) / "flags_cache.json").write_text(json.dumps(self.flags_cache, indent=2))
+        data_dir = Path(self.cfg.data_dir)
+        write_json_atomic(data_dir / GEO_CACHE_FILE, self.cache)
+        write_json_atomic(data_dir / WHOIS_CACHE_FILE, self.whois_cache)
+        write_json_atomic(data_dir / "flags_cache.json", self.flags_cache)
 
     # ----- providers ------------------------------------------------------
     def _ipinfo(self, host: str, ip: str) -> dict | None:
@@ -258,7 +303,7 @@ class GeoLocator:
         if self.cfg.ipinfo_token:
             headers["Authorization"] = f"Bearer {self.cfg.ipinfo_token}"
         try:
-            resp = self.session.get(url, timeout=10, headers=headers)
+            resp = self._session().get(url, timeout=10, headers=headers)
         except requests.RequestException as exc:
             log(f"ipinfo failed for {host}: {str(exc)[:100]}", "DEBUG")
             return None
@@ -301,7 +346,7 @@ class GeoLocator:
             "zip,lat,lon,timezone,isp,org,as,reverse,mobile,proxy,hosting,query"
         )
         try:
-            resp = self.session.get(url, timeout=10)
+            resp = self._session().get(url, timeout=10)
         except requests.RequestException as exc:
             log(f"ip-api failed for {host}: {str(exc)[:100]}", "DEBUG")
             return None
@@ -336,14 +381,29 @@ class GeoLocator:
         return None
 
     def _lookup(self, host: str) -> dict | None:
-        ip = self.dns_cache.get(host) or resolve_ip(host)
-        self.dns_cache[host] = ip
+        ip = resolve_ip(host)
         geo = self._ipinfo(host, ip)
         if not geo:
             geo = self._ipapi(host, ip)
         if geo:
             geo["host"] = host
+            geo["_cachedAt"] = int(time.time())
         return geo
+
+    def _cache_valid(self, host: str, rec: dict | None) -> bool:
+        """A cached geo is reusable if it is recent enough and, for a hostname,
+        still resolves to the same IP - otherwise it would report a stale
+        location for a node that has since moved. An entry without a recorded
+        timestamp (written before age-tracking existed) is treated as
+        valid-but-unknown-age rather than forcing a full re-lookup."""
+        if self.cfg.force or not rec:
+            return False
+        ts = rec.get("_cachedAt")
+        if ts and time.time() - ts > GEO_CACHE_MAX_AGE:
+            return False
+        if not is_public_ipv4(host) and resolve_ip(host) != rec.get("ip"):
+            return False
+        return True
 
     # ----- orchestration --------------------------------------------------
     def geolocate(self, hosts: list[str], label: str) -> list[dict]:
@@ -351,8 +411,10 @@ class GeoLocator:
         pending: list[str] = []
         for host in hosts:
             cached = self.cache.get(host)
-            if cached and not self.cfg.force:
-                results.append(cached)
+            if self._cache_valid(host, cached):
+                # Copy: cache entries must stay lookup-only, so crawler
+                # metadata/WHOIS added later never leaks back into the cache.
+                results.append(dict(cached))
             else:
                 pending.append(host)
 
@@ -373,7 +435,15 @@ class GeoLocator:
                     geo = None
                 if geo:
                     self.cache[host] = geo
-                    results.append(geo)
+                    results.append(dict(geo))
+                else:
+                    cached = self.cache.get(host)
+                    # Provider blip for a still-current host: keep the node at
+                    # its last known location instead of dropping a live node.
+                    # If the hostname now resolves elsewhere it has moved, so
+                    # the old location is wrong and the node is dropped.
+                    if cached and (is_public_ipv4(host) or resolve_ip(host) == cached.get("ip")):
+                        results.append(dict(cached))
                 done += 1
                 if done % 20 == 0:
                     log(f"{label}: {done}/{len(pending)} done")
@@ -412,8 +482,7 @@ class GeoLocator:
         else:
             log(f"flags: enriching {len(pending)} IPs via ip-api (~{len(pending) // 45 + 1} min)")
             for ip in pending:
-                self._ipapi_throttle()
-                geo = self._ipapi(ip, ip)
+                geo = self._ipapi(ip, ip)  # throttled inside _ipapi
                 if geo:
                     self.flags_cache[ip] = {
                         "hosting": geo.get("hosting"),
@@ -451,21 +520,26 @@ class GeoLocator:
             rejected = list(rejected)
 
         good_hosts = list(good.keys())
-        peer_hosts = [h for h in peers if h not in good]
+        peer_hosts = list(peers.keys())
+        good_set = set(good_hosts)  # hosts discovered via RPC probing
+        # The crawler/PEX sources are just discovery paths. Union them for
+        # de-duplication; the good/peers split below is by source, so it never
+        # depends on a possibly-stale cached endpoint field.
+        all_hosts = list(dict.fromkeys([*good_hosts, *peer_hosts]))
 
         self.load_cache()
         start = time.time()
-        good_geo = self.geolocate(good_hosts, "good")
-        peer_geo = self.geolocate(peer_hosts, "peers")
-        rejected_geo = self.geolocate(rejected, "rejected") if self.cfg.rejected else []
+        geos = self.geolocate(all_hosts, "nodes")
+        if self.cfg.rejected:
+            self.geolocate(rejected, "rejected")
         self.save_cache()
 
-        # Enrich good entries with node metadata from the crawler
+        # Attach crawler metadata (moniker, chain, endpoints) by host.
         node_by_host = {}
         for node in nodes.values():
             node_by_host.setdefault(node.get("host"), []).append(node)
 
-        for geo in good_geo:
+        for geo in geos:
             meta = node_by_host.get(geo["host"], [])
             if meta:
                 m = meta[0]
@@ -480,48 +554,43 @@ class GeoLocator:
 
         # WHOIS (RDAP) enrichment for every unique public IP
         if not self.cfg.no_whois:
-            self._enrich_whois(good_geo + peer_geo)
+            self._enrich_whois(geos)
 
         # Optional ip-api flag enrichment (hosting/mobile/proxy/etc)
         if self.cfg.ipapi_enrich:
-            self._enrich_flags(good_geo + peer_geo)
+            self._enrich_flags(geos)
 
         self.save_cache()
 
-        counts = {
-            "good": len(good_geo),
-            "peers": len(peer_geo),
-        }
+        geos = dedupe_by_ip(geos)
+
+        # Split by discovery source only to match the existing UI's markers -
+        # not a liveness distinction (every host here is already verified live
+        # by the crawler/PEX).
+        good = [g for g in geos if g.get("host") in good_set]
+        peers = [g for g in geos if g.get("host") not in good_set]
 
         # Emit geolocations.js
         out = {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
-            "chainId": next(iter(good_geo), {}).get("chainId"),
-            "counts": counts,
-            "good": good_geo,
-            "peers": peer_geo,
+            "chainId": next((g.get("chainId") for g in good if g.get("chainId")), None),
+            "counts": {"good": len(good), "peers": len(peers)},
+            "good": good,
+            "peers": peers,
         }
-        js = (
-            "var networkData = "
-            + json.dumps(out, indent=2)
-            + ";\n"
-            + "var goodGeolocations = networkData.good;\n"
-        )
+        js = "var networkData = " + json.dumps(out, indent=2) + ";\n"
         (data_dir / "geolocations.js").write_text(js)
 
         # Emit CSV export
-        self._write_csv(good_geo + peer_geo, data_dir / "nodes.csv")
+        self._write_csv(good + peers, data_dir / "nodes.csv")
 
         # Emit full node dataset (geo + isp + whois) for analysis/mapping
         (data_dir / "all_nodes.json").write_text(
-            json.dumps({"generatedAt": out["generatedAt"], "good": good_geo, "peers": peer_geo}, indent=2)
+            json.dumps({"generatedAt": out["generatedAt"], "good": good, "peers": peers}, indent=2)
         )
 
-        # Emit enriched node records
-        (data_dir / "nodes_geo.json").write_text(json.dumps(good_geo, indent=2))
-
         elapsed = time.time() - start
-        log(f"Done in {elapsed:.1f}s: " + json.dumps(counts))
+        log(f"Done in {elapsed:.1f}s: " + json.dumps(out["counts"]))
         return 0
 
     def _write_csv(self, geos: list[dict], path: Path) -> None:

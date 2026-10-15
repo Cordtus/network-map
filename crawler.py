@@ -2,9 +2,10 @@
 """CometBFT / Cosmos-SDK network crawler.
 
 Give it a single RPC/REST/gRPC endpoint and it recursively discovers the whole
-peer network, validating every node against the expected chain-id, then emits
-good/rejected IP lists, discovered ports, per-chain endpoints and node metadata
-for downstream geolocation and mapping.
+peer network, validating every node against the expected chain-id, then emits a
+single de-duplicated set of hosts verified reachable on a node port right now
+(plus discovered ports, per-chain endpoints and node metadata) for downstream
+geolocation and mapping. Gossiped addresses that no longer answer are dropped.
 
 Probing strategy (port-first): instead of hammering one host with every port in
 sequence, each probe round sends at most one request per host and sweeps the
@@ -273,6 +274,7 @@ class Crawler:
         self._pending_rpc: set[tuple[str, int]] = set()
         self._probed_hosts: set[str] = set()
         self.reachable_hosts: set[str] = set()
+        self._confirmed_hosts: set[str] = set()  # hosts found/validated this run
         self._dark_counts: dict[str, int] = {}
         self._last_save = time.time()
 
@@ -557,6 +559,7 @@ class Crawler:
         finally:
             self._pool.shutdown(wait=True)
 
+        self._verify_discovered()
         self.save()
         summary = self.summarize()
         log("Crawl complete: " + json.dumps(summary))
@@ -716,6 +719,63 @@ class Crawler:
 
         self.save()
 
+    def _verify_discovered(self) -> None:
+        """Drop discovered hosts that are not reachable right now.
+
+        A gossiped address can be stale: still present in another node's address
+        book, but nothing answers there today. Keep a host only if it was
+        validated this run, served an HTTP response during probing, or accepts a
+        TCP connection on a node port (advertised p2p port, else 26656/26657)."""
+        candidates = sorted(set(self.good_ips) | set(self.peer_ips))
+        if not candidates:
+            return
+
+        # Advertised p2p port per host, so non-standard ports are probed too.
+        port_for: dict[str, int] = {}
+        for seed in self.pex_seeds:
+            _, _, addr = seed.partition("@")
+            host, _, port = addr.rpartition(":")
+            if host and port.isdigit():
+                port_for.setdefault(host, int(port))
+
+        def reachable(host: str) -> str | None:
+            if host in self._confirmed_hosts or host in self.reachable_hosts:
+                return host
+            ports = {port_for.get(host, 0), 443, 26656, 26657} - {0}
+            for port in ports:
+                if self._tcp_probe(host, port, timeout=self.cfg.probe_timeout) == "open":
+                    return host
+            return None
+
+        log(f"verifying liveness of {len(candidates)} discovered hosts")
+        with ThreadPoolExecutor(max_workers=self.cfg.workers) as pool:
+            live = {h for h in pool.map(reachable, candidates) if h}
+
+        # Safety: if nothing at all verified (local egress/DNS failure, or a run
+        # too short to reach anything), leave the previous state untouched
+        # rather than publishing a blank map.
+        if not live:
+            log("liveness: 0 hosts verified - leaving previous data intact")
+            return
+
+        # Two-strike: keep hosts verified now, and hosts verified within the
+        # grace window, so one partial/failed run cannot wipe live nodes.
+        now = time.time()
+        grace = self.cfg.stale_after
+
+        def fresh(ts: float) -> bool:
+            return bool(grace) and (ts or 0.0) > 0 and now - ts < grace
+
+        kept: set[str] = set()
+        for h in candidates:
+            if h in live or fresh(self.good_ips.get(h) or self.peer_ips.get(h, 0.0)):
+                kept.add(h)
+        self.good_ips = {h: (now if h in live else ts) for h, ts in self.good_ips.items() if h in kept}
+        self.peer_ips = {h: (now if h in live else ts) for h, ts in self.peer_ips.items() if h in kept}
+        self.nodes = {k: v for k, v in self.nodes.items() if v.get("host") in kept}
+        dropped = len(candidates) - len(kept)
+        log(f"liveness: {len(live)} of {len(candidates)} reachable, {dropped} dropped (unreachable beyond grace)")
+
     def _is_live(self, host: str) -> bool:
         """A host is worth an expensive port sweep if it answered any HTTP or
         has a TCP-open p2p/rpc port - i.e. it is a real, reachable node."""
@@ -870,6 +930,7 @@ class Crawler:
                     return
                 self.seen_nodes.add(key)
             self.good_ips[host] = time.time()
+            self._confirmed_hosts.add(host)
             self.checked_host_keys.add(f"{host}|{self.chain_id or ''}")
 
             existing = self.nodes.get(key) or {}
@@ -903,7 +964,9 @@ class Crawler:
                 self.ports.update(ports)
                 now = time.time()
                 for p in peers:
-                    self.peer_ips[p] = now
+                    # Presence only: a gossiped address is not proof of life.
+                    # The timestamp is set when liveness is verified.
+                    self.peer_ips.setdefault(p, 0.0)
                 for node_id, host, p2p_port in pex_seeds:
                     self.pex_seeds[f"{node_id}@{host}:{p2p_port}"] = now
 
@@ -949,6 +1012,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--min-interval", type=float, default=0.1, help="Min seconds between requests to one host (default 0.1)")
     p.add_argument("--retries", type=int, default=2, help="Retries per request (default 2)")
     p.add_argument("--max-failures", type=int, default=10, help="Failures before host is rejected (default 10)")
+    p.add_argument("--stale-after", type=int, default=86400, help="Keep an unreachable host if verified within this many seconds (default 86400)")
     p.add_argument("--deep", action="store_true", help="Probe the full RPC port list (permutations/reversals) on peer hosts")
     p.add_argument("--expanded-ports", type=int, default=40, help="Max variation ports swept per live host (default 40)")
     p.add_argument("--expanded-timeout", type=float, default=1.5, help="Probe timeout for the expanded sweep (default 1.5)")
@@ -1013,7 +1077,7 @@ def main(argv: list[str] | None = None) -> int:
         if merge_path.exists():
             merged = json.loads(merge_path.read_text())
             hosts = list(merged.keys()) if isinstance(merged, dict) else list(merged)
-            args.merge_hosts = hosts
+            args.merge_hosts = getattr(args, "merge_hosts", []) + hosts
             log(f"Merged {len(hosts)} hosts from {args.merge}")
 
     if not seeds and not getattr(args, "merge_hosts", []):
