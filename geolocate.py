@@ -10,7 +10,7 @@ good/peers purely so the existing UI can position its markers (a node is
 every host here has already been verified reachable by the crawler/PEX).
 
 Providers (with fallback):
-  1. ipinfo.io   - primary, token optional (env IPINFO_TOKEN, else bundled key)
+  1. ipinfo.io   - primary, token optional (env IPINFO_TOKEN, else anonymous)
   2. ip-api.com  - no-key fallback, HTTP only, ~45 req/min (rate-limited)
 
 Results are cached in data/geo_cache.json so re-runs cost nothing; a cache
@@ -39,7 +39,6 @@ import requests
 VERSION = "1.0.0"
 USER_AGENT = f"network-map-geolocator/{VERSION}"
 
-DEFAULT_IPINFO_TOKEN = "REDACTED"  # bundled legacy token (ipinfo free plan)
 IPAPI_MIN_INTERVAL = 1.4  # ip-api.com free tier: 45 req/min
 IPAPI_BASE = "http://ip-api.com/json"
 
@@ -645,7 +644,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Geolocate crawled node hosts and emit map data")
     p.add_argument("--data-dir", default=None, help="Crawler data dir (default <script_dir>/data)")
     p.add_argument("--network", default=None, help="Network slug for output paths (default from data-dir basename)")
-    p.add_argument("--ipinfo-token", default=None, help="ipinfo.io access token (default: env IPINFO_TOKEN or bundled)")
+    p.add_argument("--ipinfo-token", default=None, help="ipinfo.io access token (default: env IPINFO_TOKEN)")
     p.add_argument("--workers", type=int, default=20, help="Concurrent lookups (default 20)")
     p.add_argument("--force", action="store_true", help="Ignore the geo cache and re-lookup everything")
     p.add_argument("--no-fallback", action="store_true", help="Never use the ip-api.com fallback")
@@ -666,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
         args.data_dir = str(Path(__file__).resolve().parent / "data")
     if args.network is None:
         args.network = Path(args.data_dir).name
-    args.ipinfo_token = args.ipinfo_token or os_env_token() or DEFAULT_IPINFO_TOKEN
+    args.ipinfo_token = args.ipinfo_token or os_env_token()
     return GeoLocator(args).run()
 
 

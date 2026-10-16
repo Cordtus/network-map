@@ -73,8 +73,9 @@ cd network-map
 pip install requests
 ```
 
-The geolocation step uses a bundled ipinfo.io token by default (legacy free
-plan, ~50k lookups/month). To use your own token:
+The geolocation step reads your ipinfo.io token from the `IPINFO_TOKEN`
+environment variable (or `--ipinfo-token`); without one it uses ipinfo's
+anonymous tier and falls back to ip-api. Set it before running:
 
 ```bash
 export IPINFO_TOKEN=your_token

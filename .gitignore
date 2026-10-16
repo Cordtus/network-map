@@ -6,6 +6,9 @@ nodes.csv
 # Claude scratch / issue-tracker pointer
 .claude/
 
+# opencode harness config (local tooling)
+opencode.json
+
 # Browser-test artifacts
 .playwright-mcp/
 
