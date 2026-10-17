@@ -49,7 +49,7 @@ PEX_BIN="$DIR/pex/pex_crawler"
 if [ -f "$DATA_DIR/pex_seeds.json" ] && [ -s "$DATA_DIR/pex_seeds.json" ]; then
     if [ ! -x "$PEX_BIN" ]; then
         echo "    building pex_crawler..."
-        (cd "$DIR/pex" && go build -buildvcs=false -o pex_crawler .)
+        (cd "$DIR/pex" && CGO_ENABLED=0 go build -buildvcs=false -o pex_crawler .)
     fi
     SEEDS=$(python3 -c "import json,sys;print(','.join(json.load(open('$DATA_DIR/pex_seeds.json'))))" 2>/dev/null || true)
     NETWORK_ID=$(python3 -c "

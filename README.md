@@ -169,6 +169,11 @@ container `netmap` on host `nodev2`:
 - `refresh.sh` runs the whole pipeline for every network and republishes the
   assets; `cron` runs it twice a day (`/etc/crontabs/root`). It takes a lock so
   a long run is never overlapped by the next cycle.
+- `crond` is supervised (`supervise-daemon` in `/etc/init.d/crond`), so a crash
+  respawns it instead of silently stopping every refresh. `check-refresh.sh`
+  runs from cron every 2h and logs a `cron.err` line to syslog when the
+  published data is older than 26h — the signal that the pipeline is not
+  publishing (e.g. a refresh aborting before its publish step).
 - Time caps (`--time`) are safety nets, not targets: `crawler.py` and
   `pex_crawler` exit as soon as their work queue is exhausted. The caps are set
   high (`refresh.sh` defaults to 4h per network, PEX to 30 min) so `over_time`
@@ -182,7 +187,11 @@ delete `data/<slug>/geo_cache.json` or `whois_cache.json`: with caches present a
 refresh is a handful of lookups; with them gone it is one lookup per known host.
 
 `pex_crawler` is shipped as a static binary (`CGO_ENABLED=0 go build`); rebuild
-and push it when `pex/main.go` changes.
+and push it when `pex/main.go` changes. The build must stay static: the
+container is musl/Alpine with no glibc loader, so a dynamically-linked binary
+fails to exec, and because `run.sh` runs under `set -e` that abort silently
+kills the whole refresh before it publishes. `run.sh`'s auto-build sets
+`CGO_ENABLED=0` for this reason.
 
 ### P2P version coverage
 
