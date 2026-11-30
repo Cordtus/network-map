@@ -4,7 +4,8 @@
 Reads data/all_nodes.json (geo + ISP + whois + flags) and writes analysis.html
 next to the map with Chart.js visualizations:
   ISP distribution, ISP regional distribution, countries, continents, ASNs,
-  whois registrant orgs, timezone distribution, hosting/mobile/proxy, RPC/peer.
+  whois registrant orgs, timezone distribution, hosting/mobile/proxy, RPC/peer,
+  plus co-location: endpoints sharing one IP or one IPv4 /24 subnet.
 """
 
 from __future__ import annotations
@@ -46,6 +47,68 @@ def provider_name(org: str | None) -> str:
     return org
 
 
+def node_type(g: dict) -> str:
+    return "RPC" if g.get("rpc") else "peer"
+
+
+def ipv4_24(ip: str | None) -> str | None:
+    """The IPv4 /24 subnet an address belongs to, or None for anything else."""
+    parts = str(ip).split(".") if ip else []
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return ".".join(parts[:3]) + ".0/24"
+    return None
+
+
+def colocation(nodes: list[dict]) -> dict:
+    """Endpoints sharing one IP or one IPv4 /24 (same box / same datacenter)."""
+    by_ip: dict[str, list[dict]] = {}
+    by_range: dict[str, list[dict]] = {}
+    for g in nodes:
+        ip = g.get("ip")
+        if not ip:
+            continue
+        by_ip.setdefault(ip, []).append(g)
+        subnet = ipv4_24(ip)
+        if subnet:
+            by_range.setdefault(subnet, []).append(g)
+
+    def brief(g: dict) -> dict:
+        return {
+            "host": g.get("host") or g.get("ip"),
+            "moniker": g.get("moniker") or "",
+            "type": node_type(g),
+            "country": g.get("countryCode") or g.get("country"),
+            "isp": provider_name(g.get("org")),
+            "asn": g.get("asn"),
+        }
+
+    shared_ips = [
+        {"ip": ip, "nodes": [brief(g) for g in group]}
+        for ip, group in sorted(by_ip.items()) if len(group) > 1
+    ]
+    ranges = sorted(
+        (
+            {
+                "range": subnet,
+                "count": len(group),
+                "isps": sorted({provider_name(g.get("org")) for g in group if g.get("org")}),
+                "asns": sorted({str(g.get("asn")) for g in group if g.get("asn")}),
+                "countries": sorted({g.get("countryCode") or g.get("country") or "?" for g in group}),
+                "nodes": [brief(g) for g in group[:10]],
+            }
+            for subnet, group in by_range.items() if len(group) > 1
+        ),
+        key=lambda x: (-x["count"], x["range"]),
+    )
+    return {
+        "sharedIps": shared_ips,
+        "ranges": ranges[:50],
+        "sharedIpNodes": sum(len(s["nodes"]) for s in shared_ips),
+        "ipMap": {s["ip"]: len(s["nodes"]) for s in shared_ips},
+        "rangeMap": {r["range"]: r["count"] for r in ranges},
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Analyze crawled node data -> insights dashboard")
     p.add_argument("--data-dir", default=None, help="Crawler data dir (default <script_dir>/data)")
@@ -66,9 +129,6 @@ def main(argv: list[str] | None = None) -> int:
     if not nodes:
         print("no node data", file=sys.stderr)
         return 1
-
-    def node_type(g: dict) -> str:
-        return "RPC" if g.get("rpc") else "peer"
 
     countries = Counter(g.get("countryCode") or g.get("country") or "?" for g in nodes)
     isps = Counter(p for g in nodes if (p := provider_name(g.get("org"))) != "(unknown)")
@@ -108,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         "regions": regions,
         "timezones": {"labels": [t for t, _ in timezones.most_common(12)],
                       "values": [v for _, v in timezones.most_common(12)]},
+        "colocation": colocation(nodes),
         "table": [
             {
                 "host": g.get("host") or g.get("ip"),

@@ -6,6 +6,7 @@ window.SUPPORTED_NETWORKS = [
     { slug: "osmosis", name: "Osmosis", chainName: "osmosis" },
     { slug: "celestia", name: "Celestia", chainName: "celestia" },
     { slug: "genesisl1", name: "GenesisL1", chainName: "genesisl1" },
+    { slug: "terra2", name: "Terra", chainName: "terra2" },
 ];
 
 window.findNetwork = function (slug) {

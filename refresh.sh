@@ -19,7 +19,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-NETWORKS=(secretnetwork osmosis celestia genesisl1)
+NETWORKS=(secretnetwork osmosis celestia genesisl1 terra2)
 PUBLISH_DIR="${PUBLISH_DIR:-/srv/network-map}"
 CRAWL_TIME="${CRAWL_TIME:-14400}"
 

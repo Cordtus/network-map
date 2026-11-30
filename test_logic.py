@@ -11,6 +11,7 @@ import time
 
 import geolocate
 import crawler
+import analyze
 
 
 def test_dedupe_by_ip() -> None:
@@ -110,12 +111,37 @@ def test_verify_discovered_all_dead_is_noop() -> None:
     assert set(c.peer_ips) == {"1.1.1.1"}, c.peer_ips
 
 
+def test_colocation() -> None:
+    nodes = [
+        {"host": "a", "ip": "1.2.3.4", "moniker": "A", "asn": "AS16276"},
+        {"host": "b", "ip": "1.2.3.4", "moniker": "B", "asn": "AS16276"},  # same IP as a
+        {"host": "c", "ip": "1.2.3.9", "moniker": "C", "asn": "AS16276"},  # same /24
+        {"host": "d", "ip": "9.9.9.9", "moniker": "D", "asn": "AS9009"},   # alone
+        {"host": "e", "moniker": "E"},                         # no IP
+        {"host": "f", "ip": "2001:db8::1", "moniker": "F"},    # IPv6: no /24
+        {"host": "g", "ip": "not-an-ip", "moniker": "G"},      # malformed
+    ]
+    colo = analyze.colocation(nodes)
+    assert [s["ip"] for s in colo["sharedIps"]] == ["1.2.3.4"], colo
+    assert {n["moniker"] for n in colo["sharedIps"][0]["nodes"]} == {"A", "B"}
+    assert colo["sharedIps"][0]["nodes"][0]["asn"] == "AS16276"
+    assert colo["ipMap"] == {"1.2.3.4": 2}, colo
+    assert colo["rangeMap"] == {"1.2.3.0/24": 3}, colo
+    assert [r["range"] for r in colo["ranges"]] == ["1.2.3.0/24"], colo
+    assert colo["ranges"][0]["count"] == 3
+    assert colo["ranges"][0]["asns"] == ["AS16276"]
+    assert analyze.ipv4_24("2001:db8::1") is None
+    assert analyze.ipv4_24(None) is None
+    assert analyze.ipv4_24("not-an-ip") is None
+
+
 def main() -> int:
     test_dedupe_by_ip()
     test_cache_valid()
     test_verify_discovered()
     test_verify_discovered_drops_unreachable()
     test_verify_discovered_all_dead_is_noop()
+    test_colocation()
     print("all self-checks passed")
     return 0
 

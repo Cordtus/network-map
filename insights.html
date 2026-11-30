@@ -133,6 +133,12 @@
   .pill.rpc { background:rgba(31,119,255,.18); color:var(--accent); }
   .pill.peer { background:rgba(46,204,113,.16); color:#16a34a; }
   .table-wrap { overflow:auto; max-height:560px; }
+  .colo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; }
+  .colo-grid h3 { margin:0 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .colo-grid td { vertical-align:top; }
+  .colo-sub { color:var(--muted); }
+  .flag { display:inline-block; padding:1px 6px; border-radius:9px; font-size:10px; font-weight:600;
+          background:rgba(255,159,10,.18); color:#e2860d; margin-left:6px; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -192,6 +198,12 @@
   </div>
   <div class="panel"><h2>Timezone distribution</h2><div class="chart"><canvas id="timezones"></canvas></div></div>
 </div>
+
+<div class="grid"><div class="panel" id="coloPanel" style="grid-column:1/-1; display:none">
+  <h2>Co-located endpoints</h2>
+  <div class="rank-hint">Endpoints sharing one IP (same machine) or one IPv4 /24 subnet (same datacenter block) — several nodes likely under one operator. The All-nodes table flags affected rows.</div>
+  <div class="colo-grid" id="coloBody"></div>
+</div></div>
 
 <div class="grid"><div class="panel" style="grid-column:1/-1">
   <h2>All nodes</h2>
@@ -301,6 +313,26 @@ function buildRegions(regions) {
     `<span class="cl"><i style="background:${d.color}"></i>${esc(c)}</span>`).join('');
 }
 
+function renderColocation(D) {
+  const panel = document.getElementById('coloPanel');
+  const colo = D.colocation || {};
+  const ips = colo.sharedIps || [], ranges = colo.ranges || [];
+  if (!ips.length && !ranges.length) { if (panel) panel.style.display = 'none'; return; }
+  const detail = n => `<span class="colo-sub">${esc(n.type)} · ${esc(n.country || '?')}${n.asn ? ' · ' + esc(n.asn) : ''} · ${esc(n.isp || '?')}${n.host && n.moniker && n.host !== n.moniker ? ' · ' + esc(n.host) : ''}</span>`;
+  const ipTable = ips.length ? `<div><h3>Same IP — one machine</h3><table>
+    <thead><tr><th>IP</th><th>Nodes</th><th>Details</th></tr></thead>
+    <tbody>${ips.map(s => `<tr><td>${esc(s.ip)}</td><td>${s.nodes.length}</td>
+      <td style="white-space:normal">${s.nodes.map(n => `${esc(n.moniker || n.host)} ${detail(n)}`).join('<br>')}</td></tr>`).join('')}</tbody>
+  </table></div>` : '';
+  const rangeTable = ranges.length ? `<div><h3>Same /24 subnet — same datacenter</h3><table>
+    <thead><tr><th>Subnet</th><th>Nodes</th><th>ASN</th><th>Provider</th><th>Country</th><th>Monikers</th></tr></thead>
+    <tbody>${ranges.map(r => `<tr><td>${esc(r.range)}</td><td>${r.count}</td><td>${esc((r.asns || []).join(' '))}</td><td>${esc(r.isps.join(', '))}</td><td>${esc(r.countries.join(' '))}</td>
+      <td style="white-space:normal">${esc(r.nodes.map(n => n.moniker || n.host).join(', '))}${r.count > r.nodes.length ? ' …' : ''}</td></tr>`).join('')}</tbody>
+  </table></div>` : '';
+  document.getElementById('coloBody').innerHTML = ipTable + rangeTable;
+  if (panel) panel.style.display = '';
+}
+
 function render(D) {
   const s = D.stats;
   document.getElementById('nodesTotal').textContent = s.total;
@@ -322,8 +354,25 @@ function render(D) {
 
   buildRegions(D.regions || []);
 
+  renderColocation(D);
+
+  // Flag rows whose IP is shared or sits in a clustered /24.
+  const ipCluster = new Map(Object.entries((D.colocation || {}).ipMap || {}));
+  const rangeCluster = new Map(Object.entries((D.colocation || {}).rangeMap || {}));
+  const subnet24 = ip => {
+    const p = String(ip || '').split('.');
+    return p.length === 4 && p.every(x => /^\d+$/.test(x)) ? p.slice(0, 3).join('.') + '.0/24' : null;
+  };
+  const flag = ip => {
+    const s = String(ip || '');
+    const sameIp = ipCluster.get(s), sameRange = rangeCluster.get(subnet24(ip) || '');
+    if (sameIp) return `<span class="flag" title="shares this IP with ${sameIp - 1} other node(s)">⚑ ${sameIp}</span>`;
+    if (sameRange) return `<span class="flag" title="same /24 subnet as ${sameRange - 1} other node(s)">⚑ ${sameRange}</span>`;
+    return '';
+  };
+
   document.getElementById('tbody').innerHTML = D.table.map(r =>
-    `<tr><td>${esc(r.host)}</td>
+    `<tr><td>${esc(r.host)}${flag(r.ip)}</td>
      <td><span class="pill ${r.type === 'RPC' ? 'rpc' : 'peer'}">${r.type}</span></td>
      <td>${esc(r.country)}</td><td>${esc(r.city)}</td><td>${esc(r.timezone)}</td>
      <td>${esc(r.isp)}</td><td>${esc(r.asn)}</td><td>${esc(r.whois)}</td>
