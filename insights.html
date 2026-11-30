@@ -139,6 +139,8 @@
   .colo-sub { color:var(--muted); }
   .flag { display:inline-block; padding:1px 6px; border-radius:9px; font-size:10px; font-weight:600;
           background:rgba(255,159,10,.18); color:#e2860d; margin-left:6px; white-space:nowrap; }
+  .pflag { display:inline-block; padding:1px 6px; border-radius:9px; font-size:10px; font-weight:600;
+           background:rgba(139,150,173,.16); color:var(--muted); margin-left:6px; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -201,7 +203,7 @@
 
 <div class="grid"><div class="panel" id="coloPanel" style="grid-column:1/-1; display:none">
   <h2>Co-located endpoints</h2>
-  <div class="rank-hint">Endpoints that share one IP run on the same machine. Endpoints that share an IPv4 /24 sit in the same routed LAN or provider block — often one operator, but this alone does not prove a datacenter, or any shared facility. The All-nodes table flags affected rows.</div>
+  <div class="rank-hint">Endpoints that share one IP run on the same machine. Endpoints that share an IPv4 /24 sit in the same routed LAN or provider block — often one operator, but this alone does not prove a datacenter, or any shared facility. The All-nodes table flags affected rows; the gray badge marks nodes that only share a provider (ASN) — the weakest signal.</div>
   <div class="colo-grid" id="coloBody"></div>
 </div></div>
 
@@ -370,12 +372,17 @@ function render(D) {
     if (sameRange) return `<span class="flag" title="same /24 subnet as ${sameRange - 1} other node(s)">⚑ ${sameRange}</span>`;
     return '';
   };
+  const asnCluster = new Map(Object.entries((D.colocation || {}).asnMap || {}));
+  const asnBadge = asn => {
+    const n = asnCluster.get(String(asn || ''));
+    return n ? `<span class="pflag" title="${n - 1} other node(s) share this provider (ASN)">⬡ ${n}</span>` : '';
+  };
 
   document.getElementById('tbody').innerHTML = D.table.map(r =>
     `<tr><td>${esc(r.host)}${flag(r.ip)}</td>
      <td><span class="pill ${r.type === 'RPC' ? 'rpc' : 'peer'}">${r.type}</span></td>
      <td>${esc(r.country)}</td><td>${esc(r.city)}</td><td>${esc(r.timezone)}</td>
-     <td>${esc(r.isp)}</td><td>${esc(r.asn)}</td><td>${esc(r.whois)}</td>
+     <td>${esc(r.isp)}</td><td>${esc(r.asn)}${asnBadge(r.asn)}</td><td>${esc(r.whois)}</td>
      <td>${esc(r.hostname)}</td><td>${esc(r.hosting)}</td><td>${esc(r.moniker)}</td></tr>`).join('');
 }
 

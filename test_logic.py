@@ -130,6 +130,7 @@ def test_colocation() -> None:
     assert [r["range"] for r in colo["ranges"]] == ["1.2.3.0/24"], colo
     assert colo["ranges"][0]["count"] == 3
     assert colo["ranges"][0]["asns"] == ["AS16276"]
+    assert colo["asnMap"] == {"AS16276": 3}, colo  # AS9009 appears once: no badge
     assert analyze.ipv4_24("2001:db8::1") is None
     assert analyze.ipv4_24(None) is None
     assert analyze.ipv4_24("not-an-ip") is None

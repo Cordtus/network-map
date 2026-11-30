@@ -86,6 +86,7 @@ def colocation(nodes: list[dict]) -> dict:
         {"ip": ip, "nodes": [brief(g) for g in group]}
         for ip, group in sorted(by_ip.items()) if len(group) > 1
     ]
+    by_asn = Counter(str(g.get("asn")) for g in nodes if g.get("asn"))
     ranges = sorted(
         (
             {
@@ -106,6 +107,7 @@ def colocation(nodes: list[dict]) -> dict:
         "sharedIpNodes": sum(len(s["nodes"]) for s in shared_ips),
         "ipMap": {s["ip"]: len(s["nodes"]) for s in shared_ips},
         "rangeMap": {r["range"]: r["count"] for r in ranges},
+        "asnMap": {a: c for a, c in by_asn.items() if c > 1},
     }
 
 
