@@ -112,28 +112,28 @@ def test_verify_discovered_all_dead_is_noop() -> None:
 
 
 def test_colocation() -> None:
+    # Same-IP records cannot reach analyze (geolocate.dedupe_by_ip merges them),
+    # so the /24 tier is the finest grain.
     nodes = [
         {"host": "a", "ip": "1.2.3.4", "moniker": "A", "asn": "AS16276"},
-        {"host": "b", "ip": "1.2.3.4", "moniker": "B", "asn": "AS16276"},  # same IP as a
         {"host": "c", "ip": "1.2.3.9", "moniker": "C", "asn": "AS16276"},  # same /24
         {"host": "d", "ip": "9.9.9.9", "moniker": "D", "asn": "AS9009"},   # alone
         {"host": "e", "moniker": "E"},                         # no IP
         {"host": "f", "ip": "2001:db8::1", "moniker": "F"},    # IPv6: no /24
         {"host": "g", "ip": "not-an-ip", "moniker": "G"},      # malformed
+        {"host": "h", "ip": "1.2.3.999", "moniker": "H"},      # out of range
     ]
     colo = analyze.colocation(nodes)
-    assert [s["ip"] for s in colo["sharedIps"]] == ["1.2.3.4"], colo
-    assert {n["moniker"] for n in colo["sharedIps"][0]["nodes"]} == {"A", "B"}
-    assert colo["sharedIps"][0]["nodes"][0]["asn"] == "AS16276"
-    assert colo["ipMap"] == {"1.2.3.4": 2}, colo
-    assert colo["rangeMap"] == {"1.2.3.0/24": 3}, colo
+    assert colo["rangeMap"] == {"1.2.3.0/24": 2}, colo
     assert [r["range"] for r in colo["ranges"]] == ["1.2.3.0/24"], colo
-    assert colo["ranges"][0]["count"] == 3
+    assert colo["ranges"][0]["count"] == 2
     assert colo["ranges"][0]["asns"] == ["AS16276"]
-    assert colo["asnMap"] == {"AS16276": 3}, colo  # AS9009 appears once: no badge
+    assert colo["asnMap"] == {"AS16276": 2}, colo  # AS9009 appears once: no badge
     assert analyze.ipv4_24("2001:db8::1") is None
     assert analyze.ipv4_24(None) is None
     assert analyze.ipv4_24("not-an-ip") is None
+    assert analyze.ipv4_24("1.2.3.999") is None
+    assert analyze.ipv4_24("1.2.3.4") == "1.2.3.0/24"
 
 
 def main() -> int:

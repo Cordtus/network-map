@@ -5,12 +5,13 @@ Reads data/all_nodes.json (geo + ISP + whois + flags) and writes analysis.html
 next to the map with Chart.js visualizations:
   ISP distribution, ISP regional distribution, countries, continents, ASNs,
   whois registrant orgs, timezone distribution, hosting/mobile/proxy, RPC/peer,
-  plus co-location: endpoints sharing one IP or one IPv4 /24 subnet.
+  plus shared-subnet grouping: endpoints in one IPv4 /24 (same routed LAN).
 """
 
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import sys
 from collections import Counter
@@ -53,22 +54,22 @@ def node_type(g: dict) -> str:
 
 def ipv4_24(ip: str | None) -> str | None:
     """The IPv4 /24 subnet an address belongs to, or None for anything else."""
-    parts = str(ip).split(".") if ip else []
-    if len(parts) == 4 and all(p.isdigit() for p in parts):
-        return ".".join(parts[:3]) + ".0/24"
-    return None
+    try:
+        addr = ipaddress.IPv4Address(str(ip))
+    except (ValueError, TypeError):
+        return None
+    return str(addr).rsplit(".", 1)[0] + ".0/24"
 
 
 def colocation(nodes: list[dict]) -> dict:
-    """Endpoints sharing one IP or one IPv4 /24 (same box / same datacenter)."""
-    by_ip: dict[str, list[dict]] = {}
+    """Endpoints in the same IPv4 /24 (same routed LAN / provider block).
+
+    Exact same-IP duplicates cannot occur here: geolocate.dedupe_by_ip merges
+    them upstream, so /24 is the finest co-location grain this data supports.
+    """
     by_range: dict[str, list[dict]] = {}
     for g in nodes:
-        ip = g.get("ip")
-        if not ip:
-            continue
-        by_ip.setdefault(ip, []).append(g)
-        subnet = ipv4_24(ip)
+        subnet = ipv4_24(g.get("ip"))
         if subnet:
             by_range.setdefault(subnet, []).append(g)
 
@@ -82,10 +83,6 @@ def colocation(nodes: list[dict]) -> dict:
             "asn": g.get("asn"),
         }
 
-    shared_ips = [
-        {"ip": ip, "nodes": [brief(g) for g in group]}
-        for ip, group in sorted(by_ip.items()) if len(group) > 1
-    ]
     by_asn = Counter(str(g.get("asn")) for g in nodes if g.get("asn"))
     ranges = sorted(
         (
@@ -102,10 +99,7 @@ def colocation(nodes: list[dict]) -> dict:
         key=lambda x: (-x["count"], x["range"]),
     )
     return {
-        "sharedIps": shared_ips,
         "ranges": ranges[:50],
-        "sharedIpNodes": sum(len(s["nodes"]) for s in shared_ips),
-        "ipMap": {s["ip"]: len(s["nodes"]) for s in shared_ips},
         "rangeMap": {r["range"]: r["count"] for r in ranges},
         "asnMap": {a: c for a, c in by_asn.items() if c > 1},
     }

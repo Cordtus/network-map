@@ -52,9 +52,15 @@ publish() {
 }
 
 if [[ -z "$publish_only" ]]; then
+    rc=0
     for net in "${NETWORKS[@]}"; do
         echo "==> refresh $net"
-        NO_SERVE=1 "$DIR/run.sh" --network "$net" --time "$crawl_time"
+        # One network failing (bad registry name, first-run crawl) must not
+        # stop the others from publishing.
+        if ! NO_SERVE=1 "$DIR/run.sh" --network "$net" --time "$crawl_time"; then
+            echo "==> refresh $net FAILED; continuing with remaining networks"
+            rc=1
+        fi
     done
 fi
 
@@ -72,3 +78,4 @@ for net in "${NETWORKS[@]}"; do
 done
 
 echo "==> refresh complete $(date -u +%FT%TZ)"
+exit "${rc:-0}"

@@ -29,8 +29,9 @@ Defined in `networks.js`. Each network keeps its own data in `data/<slug>/`.
 3. **Geolocate** (`geolocate.py`) — ipinfo.io primary, ip-api.com fallback, RDAP
    WHOIS per IP. Cached on disk.
 4. **Analyze** (`analyze.py`) — ISP / country / region / timezone
-   distribution dashboard, plus co-location (endpoints sharing one IP or
-   one IPv4 /24 subnet — several nodes under one operator).
+   distribution dashboard, plus shared-subnet grouping (endpoints in one
+   IPv4 /24 — same routed LAN or provider block; often one operator, not
+   proof of a datacenter).
 5. **Serve** — a local static server with the Leaflet map and the dashboards.
 
 ## Quick start
