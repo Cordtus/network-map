@@ -202,14 +202,17 @@
 </div>
 
 <div class="grid"><div class="panel" id="coloPanel" style="grid-column:1/-1; display:none">
-  <h2>Co-located endpoints</h2>
-  <div class="rank-hint">Endpoints that share one IP run on the same machine. Endpoints that share an IPv4 /24 sit in the same routed LAN or provider block — often one operator, but this alone does not prove a datacenter, or any shared facility. The All-nodes table flags affected rows; the gray badge marks nodes that only share a provider (ASN) — the weakest signal.</div>
+  <h2>Shared IPs &amp; subnets</h2>
   <div class="colo-grid" id="coloBody"></div>
 </div></div>
 
 <div class="grid"><div class="panel" style="grid-column:1/-1">
   <h2>All nodes</h2>
-  <div class="rank-hint" style="margin:0 0 10px"><span class="flag" style="margin-left:0">⚑ n</span> shares a machine or a routed LAN (/24) · <span class="pflag" style="margin-left:0">⬡ n</span> shares only the provider (ASN)</div>
+  <div class="rank-hint" style="margin:0 0 10px">
+    <span class="flag" style="margin-left:0">⚑ n</span> shares one IP (same machine) or one IPv4 /24 (same routed LAN or provider block — often one operator, but not proof of a datacenter, or any shared facility)
+    &nbsp;·&nbsp; <span class="pflag" style="margin-left:0">⬡ n</span> shares only the provider (ASN)
+    &nbsp;·&nbsp; detail in Shared IPs &amp; subnets above
+  </div>
   <div class="table-wrap"><table>
     <thead><tr><th>Host / IP</th><th>Type</th><th>Country</th><th>City</th><th>Timezone</th><th>ISP</th><th>ASN</th><th>WHOIS org</th><th>Reverse DNS</th><th>Hosting</th><th>Moniker</th></tr></thead>
     <tbody id="tbody"></tbody>
