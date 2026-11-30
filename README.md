@@ -123,7 +123,7 @@ server-side.
 
 | Field | Meaning |
 |---|---|
-| `host`, `ip`, `latitude`, `longitude` | node identifier + coordinates |
+| `host`, `ip`, `latitude`, `longitude` | node identifier + coordinates. `host` is the identity the crawl discovered: a domain when any seed or endpoint carried one, otherwise the bare IP (PEX gossip only announces `IP:port`, so nodes first seen there are labeled by IP) |
 | `city`, `region`, `country`, `countryCode` | geographic location |
 | `timezone` | IANA timezone (e.g. `Asia/Kolkata`) |
 | `postal` | postal / ZIP code |
