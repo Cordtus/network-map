@@ -201,7 +201,7 @@
 
 <div class="grid"><div class="panel" id="coloPanel" style="grid-column:1/-1; display:none">
   <h2>Co-located endpoints</h2>
-  <div class="rank-hint">Endpoints sharing one IP (same machine) or one IPv4 /24 subnet (same datacenter block) — several nodes likely under one operator. The All-nodes table flags affected rows.</div>
+  <div class="rank-hint">Endpoints sharing one IP (same machine) or one IPv4 /24 subnet (same routed LAN / provider block — typically one operator or facility, but not necessarily the same datacenter, or a datacenter at all). The All-nodes table flags affected rows.</div>
   <div class="colo-grid" id="coloBody"></div>
 </div></div>
 
@@ -324,7 +324,7 @@ function renderColocation(D) {
     <tbody>${ips.map(s => `<tr><td>${esc(s.ip)}</td><td>${s.nodes.length}</td>
       <td style="white-space:normal">${s.nodes.map(n => `${esc(n.moniker || n.host)} ${detail(n)}`).join('<br>')}</td></tr>`).join('')}</tbody>
   </table></div>` : '';
-  const rangeTable = ranges.length ? `<div><h3>Same /24 subnet — same datacenter</h3><table>
+  const rangeTable = ranges.length ? `<div><h3>Same /24 subnet — shared LAN / provider block</h3><table>
     <thead><tr><th>Subnet</th><th>Nodes</th><th>ASN</th><th>Provider</th><th>Country</th><th>Monikers</th></tr></thead>
     <tbody>${ranges.map(r => `<tr><td>${esc(r.range)}</td><td>${r.count}</td><td>${esc((r.asns || []).join(' '))}</td><td>${esc(r.isps.join(', '))}</td><td>${esc(r.countries.join(' '))}</td>
       <td style="white-space:normal">${esc(r.nodes.map(n => n.moniker || n.host).join(', '))}${r.count > r.nodes.length ? ' …' : ''}</td></tr>`).join('')}</tbody>
