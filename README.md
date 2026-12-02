@@ -157,6 +157,7 @@ Per network under `data/<slug>/`:
 - `analyze.py` — insights data generator
 - `ranking.py` — cross-network distribution / decentralization ranking (`data/chain_ranking.json`)
 - `networks.js` — supported network registry (drives the header dropdown)
+- `theme.css` / `theme.js` — shared UI tokens, chrome, and theme toggle for both pages
 - `index.html` — Leaflet map
 - `insights.html` — ISP / country / region / timezone dashboards
 - `run.sh` — end-to-end pipeline + local server (`NO_SERVE=1` skips the server)

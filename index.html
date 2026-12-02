@@ -7,143 +7,88 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <script src="config.js"></script>
     <script src="networks.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <link rel="stylesheet" href="theme.css" />
     <style>
-        :root {
-            --bg: #eef0f4; --surface: #ffffff; --surface-2: #f5f6f9;
-            --border: #e2e5ec; --text: #171a21; --muted: #5f6b7a;
-            --accent: #1f77ff; --accent-hover: #1663d6; --accent-2: #7b2ff7;
-            --accent-2-hover: #5d1fc4; --good: #1f77ff; --archive: #7b2ff7;
-            --peer: #2ecc71; --shadow: 0 8px 24px rgba(20, 30, 55, .12);
-        }
-        @media (prefers-color-scheme: dark) {
-            :root:not([data-theme="light"]) {
-                --bg: #0d1119; --surface: #141a26; --surface-2: #1a2130;
-                --border: #252d3f; --text: #e6ebf5; --muted: #8b96ad;
-                --good: #4c9aff; --archive: #a06bff; --peer: #3ee08a;
-                --shadow: 0 8px 28px rgba(0, 0, 0, .45);
-            }
-        }
-        :root[data-theme="dark"] {
-            --bg: #0d1119; --surface: #141a26; --surface-2: #1a2130;
-            --border: #252d3f; --text: #e6ebf5; --muted: #8b96ad;
-            --good: #4c9aff; --archive: #a06bff; --peer: #3ee08a;
-            --shadow: 0 8px 28px rgba(0, 0, 0, .45);
-        }
-        :root[data-theme="light"] {
-            --bg: #eef0f4; --surface: #ffffff; --surface-2: #f5f6f9;
-            --border: #e2e5ec; --text: #171a21; --muted: #5f6b7a;
-            --good: #1f77ff; --archive: #7b2ff7; --peer: #2ecc71;
-            --shadow: 0 8px 24px rgba(20, 30, 55, .12);
-        }
-
-        * { box-sizing: border-box; }
-        html, body { margin: 0; height: 100%; }
-        body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); }
+        html, body { height: 100%; }
         #map { width: 100%; height: 100%; }
 
-        #appbar {
-            position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-            z-index: 1200; display: flex; align-items: center; gap: 14px;
-            background: color-mix(in srgb, var(--surface) 86%, transparent);
-            -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-            color: var(--text); border: 1px solid var(--border); border-radius: 12px;
-            box-shadow: var(--shadow); padding: 8px 12px; width: min(94vw, 760px);
-        }
-        .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; white-space: nowrap; }
-        .brand .mark { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
-        .brand .mark svg { width: 15px; height: 15px; }
-        #appbar nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-        .tabs { display: flex; gap: 2px; background: var(--surface-2); padding: 3px; border-radius: 9px; }
-        .tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; transition: background .15s, color .15s; }
-        .tab:hover { color: var(--text); }
-        .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-        .tab svg { width: 14px; height: 14px; }
-        .btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 8px; font-size: 13px; font-weight: 600; letter-spacing: .02em; text-decoration: none; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); transition: background .15s, border-color .15s, color .15s; white-space: nowrap; }
-        .btn svg { width: 15px; height: 15px; }
-        .btn:hover { border-color: var(--muted); }
-        .btn.ghost { color: var(--muted); }
-        .btn.ghost:hover { background: var(--surface); color: var(--text); }
-        .btn.accent { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-        .btn.accent:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); }
-        .btn.icon { padding: 0 9px; }
-        #networkSelect {
-            height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border);
-            background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 600;
-            cursor: pointer; outline: none;
-        }
-        #networkSelect:hover { border-color: var(--muted); }
-        .nodes-stats {
-            position: fixed; top: 12px; left: 12px; z-index: 2000;
-            display: flex; align-items: center; gap: 10px; padding: 6px 12px;
-            background: color-mix(in srgb, var(--surface) 88%, transparent);
-            -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-            border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
-        }
-        .nodes-stats .stat { display: flex; flex-direction: column; line-height: 1.05; }
-        .nodes-stats .stat .n { font-size: 17px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-        .nodes-stats .stat .l { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-top: 2px; }
-        .nodes-stats .sep { width: 1px; height: 28px; background: var(--border); }
-        .stat-gen {
-            display: inline-flex; align-items: center; gap: 6px; height: 18px; padding: 0 10px;
-            border-radius: 9px; background: color-mix(in srgb, var(--accent) 8%, transparent);
-            border: 1px solid var(--border); font-size: 10px; color: var(--muted); white-space: nowrap;
-        }
-        .stat-gen .n { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
-
-        /* Map controls sit below the floating app bar */
-        .leaflet-top.leaflet-left { top: 68px; }
+        /* Overlays on the map, below the top bar */
+        .nodes-stats { position: absolute; top: 62px; left: 12px; z-index: 1100; }
         #search {
-            position: absolute; top: 68px; right: 12px; z-index: 1200;
-            width: min(320px, 70vw); padding: 9px 13px; border: 1px solid var(--border);
-            border-radius: 10px; background: color-mix(in srgb, var(--surface) 90%, transparent);
-            -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-            color: var(--text); font-size: 13px; box-shadow: var(--shadow); outline: none;
+            position: absolute; top: 62px; right: 12px; z-index: 1100;
+            width: min(320px, 70vw); padding: 8px 12px; border: 1px solid var(--border-strong);
+            border-radius: 4px; background: var(--surface);
+            color: var(--text); font: 13px var(--mono); outline: none;
         }
         #search:focus { border-color: var(--accent); }
-        .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+        #search::placeholder { color: var(--muted); }
+
+        /* Zoom control sits below the stats readout (desktop; mobile moves it
+           to the bottom-right corner via JS, thumb-reachable) */
+        .leaflet-top.leaflet-left { top: 118px; }
 
         #status {
-            position: absolute; bottom: 24px; right: 12px; z-index: 1000;
-            background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-            border-radius: 10px; padding: 6px 10px; font-size: 11px; box-shadow: var(--shadow);
+            position: absolute; bottom: 12px; right: 12px; z-index: 1000;
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 4px; padding: 4px 8px; font-size: 11px; color: var(--muted);
         }
+
         .node-marker { border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
         .m-good { background: var(--good); }
         .m-archive { background: var(--archive); }
         .m-peer { background: var(--peer); }
-        .leaflet-popup-content { font-size: 12px; line-height: 1.5; color: #222; }
-        .leaflet-popup-content h4 { margin: 0 0 4px; font-size: 13px; }
-        .leaflet-popup-content .meta { color: #555; }
-        .leaflet-popup-content a { color: var(--good); }
-        .leaflet-container { background: var(--bg); }
+
+        .leaflet-container { background: var(--bg); font: 12px var(--mono); }
         /* Night-view basemap: darken the standard OSM tiles in dark mode */
         .map-dark .leaflet-tile {
             filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
         }
+
+        .leaflet-bar { border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 4px; overflow: hidden; }
+        .leaflet-bar a { background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); }
+        .leaflet-bar a:last-child { border-bottom: none; }
+        .leaflet-bar a:hover { background: var(--surface-2); color: var(--text); }
+
+        .marker-cluster { background: transparent; }
+        .marker-cluster-small { background: rgba(62, 207, 171, .2); }
+        .marker-cluster-medium { background: rgba(242, 168, 59, .25); }
+        .marker-cluster-large { background: rgba(255, 122, 99, .25); }
+        .marker-cluster div {
+            background: var(--surface); color: var(--text);
+            box-shadow: inset 0 0 0 1px var(--border-strong);
+            font: 600 11px var(--mono);
+        }
+
+        .leaflet-popup-content-wrapper {
+            background: var(--surface); color: var(--text); border: 1px solid var(--border);
+            border-radius: 4px; box-shadow: var(--shadow); font-family: var(--mono);
+        }
+        .leaflet-popup-tip { background: var(--surface); }
+        .leaflet-popup-content { font-size: 12px; line-height: 1.55; margin: 10px 12px; color: var(--text); }
+        .leaflet-popup-content h4 { margin: 0 0 6px; font-size: 13px; }
+        .leaflet-popup-content .meta { color: var(--muted); }
+        .leaflet-popup-content a { color: var(--accent); }
+
+        .leaflet-control-attribution { background: var(--surface); color: var(--muted); font: 10px/1.5 var(--mono); }
+        .leaflet-control-attribution a { color: var(--muted); }
+
         @media (max-width: 760px) {
-            #appbar { flex-wrap: wrap; gap: 8px; }
-            #appbar nav { width: 100%; justify-content: flex-end; }
-            .leaflet-top.leaflet-left { top: 118px; }
-            .nodes-stats { top: 116px; left: 52px; }
-            #search { top: 168px; left: 12px; right: 12px; width: auto; }
+            .nodes-stats { top: 90px; }
+            #search { top: 144px; left: 12px; right: 12px; width: auto; }
+            #status { right: auto; left: 12px; }
         }
     </style>
 </head>
 <body>
     <div id="map"></div>
 
-    <div class="nodes-stats" aria-label="Network stats">
-        <div class="stat"><div class="n" id="nodesTotal">—</div><div class="l">nodes</div></div>
-        <div class="sep"></div>
-        <div class="stat"><div class="n" id="nodesIsps">—</div><div class="l">ISPs</div></div>
-        <div class="sep"></div>
-        <div class="stat-gen"><span class="l">data generated at</span><span class="n" id="nodesGen">—</span></div>
-    </div>
-
-    <div id="appbar">
+    <div id="topbar">
         <div class="brand">
             <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="19" r="2.2"/><circle cx="19" cy="19" r="2.2"/><line x1="12" y1="5" x2="5" y2="19"/><line x1="12" y1="5" x2="19" y2="19"/><line x1="5" y1="19" x2="19" y2="19"/></svg></span>
             Map Of Nodes
@@ -154,45 +99,27 @@
                 <a class="tab active" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-6 6-6"/><path d="M15 4l6 6-6 6"/></svg>Map</a>
                 <a class="tab" href="insights.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Insights</a>
             </div>
-            <a class="btn accent" id="csvLink" href="#" download="nodes.csv" title="Download node data as CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Export CSV</a>
+            <a class="btn accent" id="csvLink" href="#" download="nodes.csv" title="Download node data as CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-label">Export CSV</span></a>
             <button class="btn ghost icon" id="themeToggle" title="Toggle theme"><svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg id="iconSun" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></button>
         </nav>
     </div>
 
-    <input id="search" type="text" placeholder="Filter by host, moniker, city, ISP..." />
+    <div class="nodes-stats" aria-label="Network stats">
+        <div class="stat"><div class="n" id="nodesTotal">—</div><div class="l">nodes</div></div>
+        <i class="sep" aria-hidden="true"></i>
+        <div class="stat"><div class="n" id="nodesIsps">—</div><div class="l">ISPs</div></div>
+        <i class="sep" aria-hidden="true"></i>
+        <div class="stat"><div class="n sm" id="nodesGen">—</div><div class="l">generated</div></div>
+    </div>
+
+    <input id="search" type="text" placeholder="Filter by host, moniker, city, ISP..." aria-label="Filter nodes" />
 
     <div id="status"></div>
 
+    <script src="theme.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
     <script>
-        // ---- theme: default to system, overridable, persisted ----
-        (function () {
-            const stored = localStorage.getItem('map-theme');
-            const theme = stored === 'light' || stored === 'dark' ? stored : 'system';
-            document.documentElement.setAttribute('data-theme', theme === 'system' ? '' : theme);
-            const moon = document.getElementById('iconMoon'), sun = document.getElementById('iconSun');
-            const apply = t => {
-                document.documentElement.setAttribute('data-theme', t === 'system' ? '' : t);
-                const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-                moon.style.display = dark ? 'block' : 'none';
-                sun.style.display = dark ? 'none' : 'block';
-                localStorage.setItem('map-theme', t);
-            };
-            apply(theme);
-            document.getElementById('themeToggle').addEventListener('click', () => {
-                const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark'
-                    : (localStorage.getItem('map-theme') === 'light' ? 'light' : 'system');
-                apply(cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system');
-                window.__onThemeChange && window.__onThemeChange();
-            });
-            matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-                if ((localStorage.getItem('map-theme') || 'system') === 'system') {
-                    window.__onThemeChange && window.__onThemeChange();
-                }
-            });
-        })();
-
         const net = window.currentNetwork();
         window.bindNetworkTabs(net);
 
@@ -221,7 +148,7 @@
                 html: '<div class="node-marker m-peer" style="width:10px;height:10px"></div>' }),
         };
 
-        const map = L.map('map');
+        const map = L.map('map', { zoomControl: false });
 
         const isDark = () => {
             const t = document.documentElement.getAttribute('data-theme');
@@ -256,6 +183,11 @@
         };
         window.__onThemeChange = applyMapTheme;
         applyMapTheme();
+
+        // Thumb-reachable zoom on mobile; default corner on desktop.
+        L.control.zoom({
+            position: matchMedia('(max-width: 760px)').matches ? 'bottomright' : 'topleft',
+        }).addTo(map);
 
         const layers = {
             good: L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 40 }),

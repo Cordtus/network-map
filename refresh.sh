@@ -66,7 +66,7 @@ fi
 
 echo "==> publishing web assets to $PUBLISH_DIR"
 install -d "$PUBLISH_DIR/data"
-for f in index.html insights.html networks.js favicon.svg config.js; do
+for f in index.html insights.html networks.js theme.css theme.js favicon.svg config.js; do
     publish "$DIR/$f" "$PUBLISH_DIR/$f"
 done
 publish "$DIR/data/chain_ranking.json" "$PUBLISH_DIR/data/chain_ranking.json"
